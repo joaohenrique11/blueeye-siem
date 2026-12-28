@@ -1,12 +1,14 @@
 # 👁️ blueeye-siem
 
+🌐 **English** | [Português (Brasil)](README.pt-BR.md)
+
 A lightweight SIEM built with **Python** and **FastAPI**: log collection, normalization, rule-based detection and alerting. Built as a learning project to understand how a SIEM works end to end.
 
 ![Python](https://img.shields.io/badge/python-3.11+-blue)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-> ⚠️ **Status:** in development. See the [roadmap](#️-roadmap) for what is done and what is planned.
+> ⚠️ **Status:** in development. The parser, SQLite storage and the ingestion API work today. The collector, detection rules and alerts are next. See the Roadmap section below.
 
 ---
 
@@ -34,14 +36,14 @@ flowchart LR
     F -->|alert| G[Terminal / Telegram]
 ```
 
-| Component | Role |
-|---|---|
-| **Collector** | Reads a log file in real time and sends each new line to the API |
-| **API (FastAPI)** | Receives raw logs at `/ingest` and exposes stored events at `/events` |
-| **Parser** | Turns raw text into a structured, normalized event |
-| **Storage (SQLite)** | Persists normalized events, indexed by IP and timestamp |
-| **Rule engine** | Evaluates detection rules on each new event |
-| **Alerts** | Prints to the terminal and optionally sends to Telegram |
+| Component | Role | Status |
+|---|---|---|
+| **Parser** | Turns raw text into a structured, normalized event | ✅ Done |
+| **Storage (SQLite)** | Persists normalized events, indexed by IP and timestamp | ✅ Done |
+| **API (FastAPI)** | Receives raw logs at `/ingest` and exposes stored events at `/events` | ✅ Done |
+| **Collector** | Reads a log file in real time and sends each new line to the API | 🚧 Next |
+| **Rule engine** | Evaluates detection rules on each new event | 📋 Planned |
+| **Alerts** | Prints to the terminal and optionally sends to Telegram | 📋 Planned |
 
 ### Normalized event schema
 
@@ -49,50 +51,51 @@ Every event is stored in a common format, so one rule works for any log source:
 
 ```json
 {
-  "timestamp": "2026-12-20T23:15:00+00:00",
+  "timestamp": "2026-12-27T22:30:01+00:00",
   "host": "web01",
   "category": "authentication",
   "outcome": "failure",
   "user": "admin",
-  "source_ip": "203.0.113.45",
-  "raw": "Dec 20 23:15:00 web01 sshd[1234]: Failed password for invalid user admin from 203.0.113.45 port 4022 ssh2"
+  "source_ip": "203.0.113.99",
+  "raw": "Dec 27 22:30:01 web01 sshd[1234]: Failed password for invalid user admin from 203.0.113.99 port 4022 ssh2"
 }
 ```
-
-## 🛡️ Detection rules
-
-| Rule | Logic | MITRE ATT&CK |
-|---|---|---|
-| SSH brute force | 5 or more failed logins from the same IP within 2 minutes (with a 5-minute cooldown to avoid alert spam) | [T1110](https://attack.mitre.org/techniques/T1110/) |
-
-More rules are planned, see the roadmap.
 
 ## 📁 Project structure
 
 ```
 blueeye-siem/
 ├── app/
+│   ├── __init__.py
 │   ├── main.py        # FastAPI app (/ingest, /events)
 │   ├── db.py          # SQLite connection and queries
 │   ├── parser.py      # Parsing and normalization
-│   ├── rules.py       # Detection rules
-│   └── alerts.py      # Terminal and Telegram alerts
+│   ├── rules.py       # Detection rules (planned)
+│   └── alerts.py      # Terminal and Telegram alerts (planned)
 ├── collector/
-│   └── collector.py   # Log file follower that sends to the API
-├── data/              # SQLite database (ignored by git)
+│   └── collector.py   # Log file follower that sends to the API (next)
+├── data/              # SQLite database, created automatically (ignored by git)
+├── etapa1.py          # Learning script: count failed logins per IP
+├── etapa2.py          # Learning script: same, using app/parser.py
+├── etapa3.py          # Learning script: load fake_auth.log into SQLite
+├── fake_auth.log      # Sample log for testing (ignored by git)
 ├── Dockerfile         # planned
 ├── docker-compose.yml # planned
 └── requirements.txt
 ```
+
+The `etapaN.py` scripts are the step-by-step versions used to build the project. They are kept as a record of how it evolved.
 
 ## 🚀 Getting started
 
 ### Requirements
 
 - Python 3.11+
-- Docker and Docker Compose (optional, planned)
+- On Ubuntu/Debian you may also need the venv module: `sudo apt install python3-venv`
 
-### Run locally
+### 1. Clone and set up the environment
+
+**Linux / macOS**
 
 ```bash
 git clone git@github.com:joaohenrique11/blueeye-siem.git
@@ -101,75 +104,142 @@ cd blueeye-siem
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+```
 
-mkdir -p data
+**Windows (PowerShell)**
+
+```powershell
+git clone git@github.com:joaohenrique11/blueeye-siem.git
+cd blueeye-siem
+
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+If PowerShell blocks the activation script, run this once and try again:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+The prompt should now start with `(.venv)`. The `data/` folder and the database are created automatically on the first run.
+
+### 2. Start the API
+
+From the project root, with the virtual environment active:
+
+```bash
 uvicorn app.main:app --reload
 ```
 
-The interactive API docs are available at <http://localhost:8000/docs>.
+You should see `Uvicorn running on http://127.0.0.1:8000`. The `--reload` flag restarts the server automatically when you save a file. Stop it with `Ctrl + C`.
 
-### Start the collector
+Open the interactive API docs at <http://localhost:8000/docs>.
 
-In another terminal, point the collector at a log file:
+### 3. Send a log line to the API
 
-```bash
-source .venv/bin/activate
-python collector/collector.py fake_auth.log
+**Using the docs page:** open `POST /ingest`, click **Try it out** and send:
+
+```json
+{
+  "host": "web01",
+  "message": "Dec 27 22:30:01 web01 sshd[1234]: Failed password for invalid user admin from 203.0.113.99 port 4022 ssh2"
+}
 ```
 
-To monitor the real system log on Linux (requires permission to read it):
+The response should be `{"status": "ok"}`. A message that is not an SSH login, such as `"hello"`, returns `{"status": "ignored"}` and is not stored.
+
+**Using curl (Linux / macOS):**
 
 ```bash
-sudo .venv/bin/python collector/collector.py /var/log/auth.log
+curl -X POST http://localhost:8000/ingest \
+  -H "Content-Type: application/json" \
+  -d '{"host": "web01", "message": "Dec 27 22:30:01 web01 sshd[1234]: Failed password for invalid user admin from 203.0.113.99 port 4022 ssh2"}'
 ```
 
-### Run with Docker (planned)
+### 4. Read the stored events
 
-```bash
-mkdir -p data
-docker compose up --build
+Open <http://localhost:8000/events> in the browser, or use `GET /events` on the docs page. The newest events come first. To limit the number of results:
+
+```
+http://localhost:8000/events?limit=10
 ```
 
-## 🧪 Testing the detection
+### 5. Load a whole log file into the database (without the API)
 
-Simulate an SSH brute force attack by appending fake failed logins to the file the collector is watching:
+The `etapa3.py` script reads `fake_auth.log`, parses every line and stores it in SQLite, then prints the failed logins per IP.
+
+Create a sample log:
 
 ```bash
+# Linux / macOS
 for i in 1 2 3 4 5 6; do
-  echo "Dec 20 23:15:0$i web01 sshd[1234]: Failed password for invalid user admin from 203.0.113.45 port 4022 ssh2" >> fake_auth.log
+  echo "Dec 27 22:40:0$i web01 sshd[1234]: Failed password for invalid user admin from 203.0.113.45 port 4022 ssh2" >> fake_auth.log
 done
+echo "Dec 27 22:41:00 web01 sshd[1234]: Accepted password for joao from 198.51.100.7 port 5000 ssh2" >> fake_auth.log
 ```
 
-You should see an alert like this in the API terminal:
+```powershell
+# Windows (PowerShell)
+1..6 | ForEach-Object { Add-Content fake_auth.log "Dec 27 22:40:0$_ web01 sshd[1234]: Failed password for invalid user admin from 203.0.113.45 port 4022 ssh2" }
+Add-Content fake_auth.log "Dec 27 22:41:00 web01 sshd[1234]: Accepted password for joao from 198.51.100.7 port 5000 ssh2"
+```
+
+Run it:
+
+```bash
+python etapa3.py
+```
+
+Expected output:
+
+```
+203.0.113.45: 6 falhas
+ALERTA: Possible SSH brute force from 203.0.113.45
+```
+
+Each run inserts the events again, so the counts grow. To start over, delete the database:
+
+```bash
+rm data/siem.db                # Linux / macOS
+```
+
+```powershell
+Remove-Item data\siem.db       # Windows (PowerShell)
+```
+
+### Common problems
+
+| Error | Cause and fix |
+|---|---|
+| `ModuleNotFoundError: No module named 'fastapi'` | The virtual environment is not active, or the libraries were not installed. Activate it and run `pip install -r requirements.txt`. |
+| `ModuleNotFoundError: No module named 'app'` | You are not in the project root, or `app/__init__.py` is missing. |
+| `Address already in use` | Another server is on port 8000. Close it or use `--port 8001`. |
+| `ensurepip is not available` | Install the venv package: `sudo apt install python3-venv`, then recreate `.venv`. |
+
+## 🛡️ Detection rules (planned)
+
+| Rule | Logic | MITRE ATT&CK |
+|---|---|---|
+| SSH brute force | 5 or more failed logins from the same IP within 2 minutes (with a 5-minute cooldown to avoid alert spam) | [T1110](https://attack.mitre.org/techniques/T1110/) |
+
+The brute force check currently exists only in the learning scripts (`etapa1.py` to `etapa3.py`) as a simple per-IP counter. Moving it into the API as a proper rule engine is the next milestone, with an alert like:
 
 ```
 🚨 Possible SSH brute force
 IP 203.0.113.45 had 5 failures in 2 min (host: web01, MITRE T1110)
 ```
 
-Check the stored events at <http://localhost:8000/events>.
-
 > Only test against your own lab and machines you are authorized to test.
-
-## 📲 Telegram alerts (optional)
-
-1. Create a bot with [@BotFather](https://t.me/BotFather) and copy the token
-2. Get your chat ID
-3. Set the environment variables before starting the API:
-
-```bash
-export TELEGRAM_TOKEN="your_token"
-export TELEGRAM_CHAT_ID="your_chat_id"
-```
-
-Never commit these values. Keep them out of the repository (`.env` is already in `.gitignore`).
 
 ## 🗺️ Roadmap
 
+- [x] Log parsing and normalization (SSH auth logs)
+- [x] SQLite storage
+- [x] Ingestion API (`/ingest`) and events API (`/events`)
 - [ ] Log collector (file follower)
-- [ ] Ingestion API and normalization (SSH auth logs)
-- [ ] SQLite storage
-- [ ] SSH brute force rule with deduplication
+- [ ] SSH brute force rule inside the API, with deduplication
 - [ ] Terminal and Telegram alerts
 - [ ] Docker support
 - [ ] Rules defined in YAML files
@@ -186,8 +256,9 @@ Never commit these values. Keep them out of the repository (`.env` is already in
 
 - **Python** and **FastAPI** for the API and rule engine
 - **SQLite** for storage
+- **Uvicorn** as the ASGI server
+- **Requests** for the collector and Telegram alerts (planned)
 - **Docker / Docker Compose** for packaging (planned)
-- **Requests** for the collector and Telegram alerts
 
 ## 📚 References
 
