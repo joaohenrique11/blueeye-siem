@@ -49,3 +49,11 @@ def failures_by_ip():
     ).fetchall()
     conn.close()
     return rows
+
+def list_events(limit=50):
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT * FROM events ORDER BY id DESC LIMIT ?", (limit,)
+    ).fetchall()
+    conn.close()
+    return [dict(row) for row in rows]
