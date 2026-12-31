@@ -21,7 +21,7 @@ Um SIEM (Security Information and Event Management) faz quatro coisas principais
 3. **Armazenar** e indexar os eventos
 4. **Detectar** comportamentos suspeitos e **alertar**
 
-O `blueeye-siem` implementa esse fluxo em um código pequeno e legível. A proposta não é substituir ferramentas como Wazuh ou Elastic Security, e sim mostrar *como* elas funcionam.
+O `blueeye-siem` implementa esse fluxo em um código pequeno e legível. A proposta não é substituir ferramentas como Wazuh ou Elastic Security, e sim mostrar _como_ elas funcionam.
 
 ## 🏗️ Arquitetura
 
@@ -36,14 +36,14 @@ flowchart LR
     F -->|alerta| G[Terminal / Telegram]
 ```
 
-| Componente | Função | Status |
-|---|---|---|
-| **Parser** | Transforma texto bruto em um evento estruturado e normalizado | ✅ Pronto |
-| **Armazenamento (SQLite)** | Guarda os eventos normalizados, indexados por IP e horário | ✅ Pronto |
-| **API (FastAPI)** | Recebe logs brutos em `/ingest` e expõe os eventos salvos em `/events` | ✅ Pronto |
-| **Coletor** | Lê um arquivo de log em tempo real e envia cada linha nova para a API | 🚧 Próximo |
-| **Motor de regras** | Avalia regras de detecção a cada novo evento | 📋 Planejado |
-| **Alertas** | Imprime no terminal e, opcionalmente, envia para o Telegram | 📋 Planejado |
+| Componente                 | Função                                                                 | Status       |
+| -------------------------- | ---------------------------------------------------------------------- | ------------ |
+| **Parser**                 | Transforma texto bruto em um evento estruturado e normalizado          | ✅ Pronto    |
+| **Armazenamento (SQLite)** | Guarda os eventos normalizados, indexados por IP e horário             | ✅ Pronto    |
+| **API (FastAPI)**          | Recebe logs brutos em `/ingest` e expõe os eventos salvos em `/events` | ✅ Pronto    |
+| **Coletor**                | Lê um arquivo de log em tempo real e envia cada linha nova para a API  | 🚧 Próximo   |
+| **Motor de regras**        | Avalia regras de detecção a cada novo evento                           | 📋 Planejado |
+| **Alertas**                | Imprime no terminal e, opcionalmente, envia para o Telegram            | 📋 Planejado |
 
 ### Esquema do evento normalizado
 
@@ -211,17 +211,17 @@ Remove-Item data\siem.db       # Windows (PowerShell)
 
 ### Problemas comuns
 
-| Erro | Causa e solução |
-|---|---|
+| Erro                                             | Causa e solução                                                                                                              |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
 | `ModuleNotFoundError: No module named 'fastapi'` | O ambiente virtual não está ativo, ou as bibliotecas não foram instaladas. Ative-o e rode `pip install -r requirements.txt`. |
-| `ModuleNotFoundError: No module named 'app'` | Você não está na raiz do projeto, ou falta o `app/__init__.py`. |
-| `Address already in use` | Outro servidor está usando a porta 8000. Feche-o ou use `--port 8001`. |
-| `ensurepip is not available` | Instale o pacote do venv: `sudo apt install python3-venv` e recrie o `.venv`. |
+| `ModuleNotFoundError: No module named 'app'`     | Você não está na raiz do projeto, ou falta o `app/__init__.py`.                                                              |
+| `Address already in use`                         | Outro servidor está usando a porta 8000. Feche-o ou use `--port 8001`.                                                       |
+| `ensurepip is not available`                     | Instale o pacote do venv: `sudo apt install python3-venv` e recrie o `.venv`.                                                |
 
 ## 🛡️ Regras de detecção (planejado)
 
-| Regra | Lógica | MITRE ATT&CK |
-|---|---|---|
+| Regra           | Lógica                                                                                                 | MITRE ATT&CK                                        |
+| --------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
 | Brute force SSH | 5 ou mais logins falhos do mesmo IP em 2 minutos (com 5 minutos de intervalo para não repetir alertas) | [T1110](https://attack.mitre.org/techniques/T1110/) |
 
 Hoje a checagem de brute force existe só nos scripts de aprendizado (`etapa1.py` a `etapa3.py`), como um simples contador por IP. Levá-la para dentro da API, como um motor de regras de verdade, é o próximo marco, com um alerta como:
@@ -270,3 +270,4 @@ IP 203.0.113.45 had 5 failures in 2 min (host: web01, MITRE T1110)
 ## 📄 Licença
 
 Este projeto está licenciado sob a Licença MIT. Veja o arquivo [LICENSE](LICENSE) para mais detalhes.
+ 
