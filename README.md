@@ -8,7 +8,7 @@ A lightweight SIEM built with **Python** and **FastAPI**: log collection, normal
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-> ⚠️ **Status:** in development. The parser, SQLite storage and the ingestion API work today. The collector, detection rules and alerts are next. See the Roadmap section below.
+> ⚠️ **Status:** in development. The parser, SQLite storage, ingestion API and log collector work today. The detection rules and alerts are next. See the Roadmap section below.
 
 ---
 
@@ -38,12 +38,12 @@ flowchart LR
 
 | Component | Role | Status |
 |---|---|---|
+| **Collector** | Reads a log file in real time and sends each new line to the API | ✅ Done |
 | **Parser** | Turns raw text into a structured, normalized event | ✅ Done |
 | **Storage (SQLite)** | Persists normalized events, indexed by IP and timestamp | ✅ Done |
 | **API (FastAPI)** | Receives raw logs at `/ingest` and exposes stored events at `/events` | ✅ Done |
-| **Collector** | Reads a log file in real time and sends each new line to the API | 🚧 Next |
-| **Rule engine** | Evaluates detection rules on each new event | 📋 Planned |
-| **Alerts** | Prints to the terminal and optionally sends to Telegram | 📋 Planned |
+| **Rule engine** | Evaluates detection rules on each new event | 🚧 Next |
+| **Alerts** | Prints to the terminal and optionally sends to Telegram | 🚧 Next |
 
 ### Normalized event schema
 
@@ -70,10 +70,10 @@ blueeye-siem/
 │   ├── main.py        # FastAPI app (/ingest, /events)
 │   ├── db.py          # SQLite connection and queries
 │   ├── parser.py      # Parsing and normalization
-│   ├── rules.py       # Detection rules (planned)
-│   └── alerts.py      # Terminal and Telegram alerts (planned)
+│   ├── rules.py       # Detection rules (next)
+│   └── alerts.py      # Terminal and Telegram alerts (next)
 ├── collector/
-│   └── collector.py   # Log file follower that sends to the API (next)
+│   └── collector.py   # Follows a log file and sends new lines to the API
 ├── data/              # SQLite database, created automatically (ignored by git)
 ├── etapa1.py          # Learning script: count failed logins per IP
 ├── etapa2.py          # Learning script: same, using app/parser.py
@@ -166,11 +166,65 @@ Open <http://localhost:8000/events> in the browser, or use `GET /events` on the 
 http://localhost:8000/events?limit=10
 ```
 
-### 5. Load a whole log file into the database (without the API)
+### 5. Run the collector
+
+The collector watches a log file and sends every **new** line to the API, like `tail -f`. It starts at the end of the file, so it never re-sends old lines, it skips empty lines, and `Ctrl + C` stops it cleanly.
+
+You need three terminals in the project root, all with the virtual environment active.
+
+**Terminal 1: the API** (see step 2)
+
+```bash
+uvicorn app.main:app --reload
+```
+
+**Terminal 2: the collector**
+
+The log file must exist before you start the collector:
+
+```bash
+touch fake_auth.log                              # Linux / macOS
+python collector/collector.py fake_auth.log
+```
+
+```powershell
+New-Item fake_auth.log -ItemType File -Force     # Windows (PowerShell)
+python collector\collector.py fake_auth.log
+```
+
+You should see `Watching fake_auth.log...` and nothing else. It waits for new lines.
+
+**Terminal 3: simulate an SSH brute force attack**
+
+Append six failed logins from the same IP:
+
+```bash
+# Linux / macOS
+echo "" >> fake_auth.log
+for i in 1 2 3 4 5 6; do
+  echo "Dec 31 00:10:0$i web01 sshd[1234]: Failed password for invalid user admin from 203.0.113.45 port 4022 ssh2" >> fake_auth.log
+done
+```
+
+On Windows, `Add-Content` fails with "the file is being used by another process" while the collector holds the log open. Use Python to write to the file instead (this one-liner also works on Linux / macOS):
+
+```powershell
+python -c "from datetime import datetime; f = open('fake_auth.log', 'a'); f.write('\n'); [f.write(datetime.now().strftime('%b %d %H:%M:%S') + ' web01 sshd[1234]: Failed password for invalid user admin from 203.0.113.45 port 4022 ssh2\n') for _ in range(6)]; f.close()"
+```
+
+The collector prints one line per event:
+
+```
+{'status': 'ok'} <- Dec 31 00:10:01 web01 sshd[1234]: Failed password for invali
+```
+
+Check the stored events at <http://localhost:8000/events>.
+
+### 6. Load a whole log file into the database (without the API)
 
 The `etapa3.py` script reads `fake_auth.log`, parses every line and stores it in SQLite, then prints the failed logins per IP.
 
-Create a sample log:
+Create a sample log (do this while the collector is **not** running):
 
 ```bash
 # Linux / macOS
@@ -199,7 +253,7 @@ Expected output:
 ALERTA: Possible SSH brute force from 203.0.113.45
 ```
 
-Each run inserts the events again, so the counts grow. To start over, delete the database:
+Each run inserts the events again, so the counts grow. To start over, stop the API and delete the database:
 
 ```bash
 rm data/siem.db                # Linux / macOS
@@ -217,8 +271,12 @@ Remove-Item data\siem.db       # Windows (PowerShell)
 | `ModuleNotFoundError: No module named 'app'` | You are not in the project root, or `app/__init__.py` is missing. |
 | `Address already in use` | Another server is on port 8000. Close it or use `--port 8001`. |
 | `ensurepip is not available` | Install the venv package: `sudo apt install python3-venv`, then recreate `.venv`. |
+| `Failed to send ... Connection refused` (collector) | The API is not running, or it is on a different port. The collector sends to `http://localhost:8000/ingest`. |
+| The collector prints nothing | It only reads lines added **after** it starts. Start the collector first, then append the log lines. |
+| The collector re-sends old lines | `f.seek(0, 2)` is missing from `follow()` in `collector/collector.py`. Without it, the file is read from the start. |
+| `Add-Content ... used by another process` (Windows) | The collector has the log open. Use the Python one-liner from step 5. |
 
-## 🛡️ Detection rules (planned)
+## 🛡️ Detection rules (next)
 
 | Rule | Logic | MITRE ATT&CK |
 |---|---|---|
@@ -238,7 +296,7 @@ IP 203.0.113.45 had 5 failures in 2 min (host: web01, MITRE T1110)
 - [x] Log parsing and normalization (SSH auth logs)
 - [x] SQLite storage
 - [x] Ingestion API (`/ingest`) and events API (`/events`)
-- [ ] Log collector (file follower)
+- [x] Log collector (file follower)
 - [ ] SSH brute force rule inside the API, with deduplication
 - [ ] Terminal and Telegram alerts
 - [ ] Docker support
@@ -257,7 +315,7 @@ IP 203.0.113.45 had 5 failures in 2 min (host: web01, MITRE T1110)
 - **Python** and **FastAPI** for the API and rule engine
 - **SQLite** for storage
 - **Uvicorn** as the ASGI server
-- **Requests** for the collector and Telegram alerts (planned)
+- **Requests** for the collector (and for Telegram alerts, planned)
 - **Docker / Docker Compose** for packaging (planned)
 
 ## 📚 References

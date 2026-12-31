@@ -8,7 +8,7 @@ Um SIEM leve construído com **Python** e **FastAPI**: coleta de logs, normaliza
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-> ⚠️ **Status:** em desenvolvimento. O parser, o armazenamento em SQLite e a API de ingestão já funcionam. O coletor, as regras de detecção e os alertas são os próximos passos. Veja a seção Roadmap abaixo.
+> ⚠️ **Status:** em desenvolvimento. O parser, o armazenamento em SQLite, a API de ingestão e o coletor de logs já funcionam. As regras de detecção e os alertas são os próximos passos. Veja a seção Roadmap abaixo.
 
 ---
 
@@ -21,7 +21,7 @@ Um SIEM (Security Information and Event Management) faz quatro coisas principais
 3. **Armazenar** e indexar os eventos
 4. **Detectar** comportamentos suspeitos e **alertar**
 
-O `blueeye-siem` implementa esse fluxo em um código pequeno e legível. A proposta não é substituir ferramentas como Wazuh ou Elastic Security, e sim mostrar _como_ elas funcionam.
+O `blueeye-siem` implementa esse fluxo em um código pequeno e legível. A proposta não é substituir ferramentas como Wazuh ou Elastic Security, e sim mostrar *como* elas funcionam.
 
 ## 🏗️ Arquitetura
 
@@ -36,14 +36,14 @@ flowchart LR
     F -->|alerta| G[Terminal / Telegram]
 ```
 
-| Componente                 | Função                                                                 | Status       |
-| -------------------------- | ---------------------------------------------------------------------- | ------------ |
-| **Parser**                 | Transforma texto bruto em um evento estruturado e normalizado          | ✅ Pronto    |
-| **Armazenamento (SQLite)** | Guarda os eventos normalizados, indexados por IP e horário             | ✅ Pronto    |
-| **API (FastAPI)**          | Recebe logs brutos em `/ingest` e expõe os eventos salvos em `/events` | ✅ Pronto    |
-| **Coletor**                | Lê um arquivo de log em tempo real e envia cada linha nova para a API  | 🚧 Próximo   |
-| **Motor de regras**        | Avalia regras de detecção a cada novo evento                           | 📋 Planejado |
-| **Alertas**                | Imprime no terminal e, opcionalmente, envia para o Telegram            | 📋 Planejado |
+| Componente | Função | Status |
+|---|---|---|
+| **Coletor** | Lê um arquivo de log em tempo real e envia cada linha nova para a API | ✅ Pronto |
+| **Parser** | Transforma texto bruto em um evento estruturado e normalizado | ✅ Pronto |
+| **Armazenamento (SQLite)** | Guarda os eventos normalizados, indexados por IP e horário | ✅ Pronto |
+| **API (FastAPI)** | Recebe logs brutos em `/ingest` e expõe os eventos salvos em `/events` | ✅ Pronto |
+| **Motor de regras** | Avalia regras de detecção a cada novo evento | 🚧 Próximo |
+| **Alertas** | Imprime no terminal e, opcionalmente, envia para o Telegram | 🚧 Próximo |
 
 ### Esquema do evento normalizado
 
@@ -70,10 +70,10 @@ blueeye-siem/
 │   ├── main.py        # App FastAPI (/ingest, /events)
 │   ├── db.py          # Conexão e consultas do SQLite
 │   ├── parser.py      # Parsing e normalização
-│   ├── rules.py       # Regras de detecção (planejado)
-│   └── alerts.py      # Alertas no terminal e Telegram (planejado)
+│   ├── rules.py       # Regras de detecção (próximo)
+│   └── alerts.py      # Alertas no terminal e Telegram (próximo)
 ├── collector/
-│   └── collector.py   # Lê o arquivo de log e envia para a API (próximo)
+│   └── collector.py   # Acompanha um arquivo de log e envia as linhas novas para a API
 ├── data/              # Banco SQLite, criado automaticamente (ignorado pelo git)
 ├── etapa1.py          # Script de aprendizado: conta logins falhos por IP
 ├── etapa2.py          # Script de aprendizado: o mesmo, usando app/parser.py
@@ -166,11 +166,65 @@ Abra <http://localhost:8000/events> no navegador, ou use o `GET /events` na pág
 http://localhost:8000/events?limit=10
 ```
 
-### 5. Carregue um arquivo de log inteiro no banco (sem a API)
+### 5. Rode o coletor
+
+O coletor acompanha um arquivo de log e envia cada linha **nova** para a API, como o `tail -f`. Ele começa no fim do arquivo, então nunca reenvia linhas antigas, ignora linhas vazias, e o `Ctrl + C` o encerra sem erro.
+
+Você precisa de três terminais na raiz do projeto, todos com o ambiente virtual ativo.
+
+**Terminal 1: a API** (veja o passo 2)
+
+```bash
+uvicorn app.main:app --reload
+```
+
+**Terminal 2: o coletor**
+
+O arquivo de log precisa existir antes de iniciar o coletor:
+
+```bash
+touch fake_auth.log                              # Linux / macOS
+python collector/collector.py fake_auth.log
+```
+
+```powershell
+New-Item fake_auth.log -ItemType File -Force     # Windows (PowerShell)
+python collector\collector.py fake_auth.log
+```
+
+Deve aparecer `Watching fake_auth.log...` e mais nada. Ele fica esperando linhas novas.
+
+**Terminal 3: simule um ataque de brute force SSH**
+
+Acrescente seis logins falhos do mesmo IP:
+
+```bash
+# Linux / macOS
+echo "" >> fake_auth.log
+for i in 1 2 3 4 5 6; do
+  echo "Dec 31 00:10:0$i web01 sshd[1234]: Failed password for invalid user admin from 203.0.113.45 port 4022 ssh2" >> fake_auth.log
+done
+```
+
+No Windows, o `Add-Content` falha com "o arquivo está sendo usado por outro processo" enquanto o coletor mantém o log aberto. Use o Python para escrever no arquivo (este comando também funciona no Linux / macOS):
+
+```powershell
+python -c "from datetime import datetime; f = open('fake_auth.log', 'a'); f.write('\n'); [f.write(datetime.now().strftime('%b %d %H:%M:%S') + ' web01 sshd[1234]: Failed password for invalid user admin from 203.0.113.45 port 4022 ssh2\n') for _ in range(6)]; f.close()"
+```
+
+O coletor imprime uma linha por evento:
+
+```
+{'status': 'ok'} <- Dec 31 00:10:01 web01 sshd[1234]: Failed password for invali
+```
+
+Confira os eventos salvos em <http://localhost:8000/events>.
+
+### 6. Carregue um arquivo de log inteiro no banco (sem a API)
 
 O script `etapa3.py` lê o `fake_auth.log`, interpreta cada linha, salva no SQLite e mostra os logins falhos por IP.
 
-Crie um log de exemplo:
+Crie um log de exemplo (faça isso com o coletor **parado**):
 
 ```bash
 # Linux / macOS
@@ -199,7 +253,7 @@ Saída esperada:
 ALERTA: Possible SSH brute force from 203.0.113.45
 ```
 
-A cada execução os eventos são inseridos de novo, então as contagens crescem. Para recomeçar do zero, apague o banco:
+A cada execução os eventos são inseridos de novo, então as contagens crescem. Para recomeçar do zero, pare a API e apague o banco:
 
 ```bash
 rm data/siem.db                # Linux / macOS
@@ -211,17 +265,21 @@ Remove-Item data\siem.db       # Windows (PowerShell)
 
 ### Problemas comuns
 
-| Erro                                             | Causa e solução                                                                                                              |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| Erro | Causa e solução |
+|---|---|
 | `ModuleNotFoundError: No module named 'fastapi'` | O ambiente virtual não está ativo, ou as bibliotecas não foram instaladas. Ative-o e rode `pip install -r requirements.txt`. |
-| `ModuleNotFoundError: No module named 'app'`     | Você não está na raiz do projeto, ou falta o `app/__init__.py`.                                                              |
-| `Address already in use`                         | Outro servidor está usando a porta 8000. Feche-o ou use `--port 8001`.                                                       |
-| `ensurepip is not available`                     | Instale o pacote do venv: `sudo apt install python3-venv` e recrie o `.venv`.                                                |
+| `ModuleNotFoundError: No module named 'app'` | Você não está na raiz do projeto, ou falta o `app/__init__.py`. |
+| `Address already in use` | Outro servidor está usando a porta 8000. Feche-o ou use `--port 8001`. |
+| `ensurepip is not available` | Instale o pacote do venv: `sudo apt install python3-venv` e recrie o `.venv`. |
+| `Failed to send ... Connection refused` (coletor) | A API não está rodando, ou está em outra porta. O coletor envia para `http://localhost:8000/ingest`. |
+| O coletor não imprime nada | Ele só lê linhas adicionadas **depois** de iniciar. Inicie o coletor primeiro e só então acrescente as linhas ao log. |
+| O coletor reenvia linhas antigas | Falta o `f.seek(0, 2)` na função `follow()` do `collector/collector.py`. Sem ele, o arquivo é lido desde o começo. |
+| `Add-Content ... used by another process` (Windows) | O coletor está com o log aberto. Use o comando Python do passo 5. |
 
-## 🛡️ Regras de detecção (planejado)
+## 🛡️ Regras de detecção (próximo)
 
-| Regra           | Lógica                                                                                                 | MITRE ATT&CK                                        |
-| --------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
+| Regra | Lógica | MITRE ATT&CK |
+|---|---|---|
 | Brute force SSH | 5 ou mais logins falhos do mesmo IP em 2 minutos (com 5 minutos de intervalo para não repetir alertas) | [T1110](https://attack.mitre.org/techniques/T1110/) |
 
 Hoje a checagem de brute force existe só nos scripts de aprendizado (`etapa1.py` a `etapa3.py`), como um simples contador por IP. Levá-la para dentro da API, como um motor de regras de verdade, é o próximo marco, com um alerta como:
@@ -238,7 +296,7 @@ IP 203.0.113.45 had 5 failures in 2 min (host: web01, MITRE T1110)
 - [x] Parsing e normalização de logs (autenticação SSH)
 - [x] Armazenamento em SQLite
 - [x] API de ingestão (`/ingest`) e API de eventos (`/events`)
-- [ ] Coletor de logs (acompanha o arquivo)
+- [x] Coletor de logs (acompanha o arquivo)
 - [ ] Regra de brute force SSH dentro da API, com deduplicação
 - [ ] Alertas no terminal e no Telegram
 - [ ] Suporte a Docker
@@ -257,7 +315,7 @@ IP 203.0.113.45 had 5 failures in 2 min (host: web01, MITRE T1110)
 - **Python** e **FastAPI** para a API e o motor de regras
 - **SQLite** para armazenamento
 - **Uvicorn** como servidor ASGI
-- **Requests** para o coletor e os alertas do Telegram (planejado)
+- **Requests** para o coletor (e para os alertas do Telegram, planejado)
 - **Docker / Docker Compose** para empacotamento (planejado)
 
 ## 📚 Referências
@@ -270,4 +328,3 @@ IP 203.0.113.45 had 5 failures in 2 min (host: web01, MITRE T1110)
 ## 📄 Licença
 
 Este projeto está licenciado sob a Licença MIT. Veja o arquivo [LICENSE](LICENSE) para mais detalhes.
- 
